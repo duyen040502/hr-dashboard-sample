@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HR Health Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: { colors: { corporate: { 50: '#eff6ff', 900: '#1e3a8a' } } }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f8fafc; }
+        .sidebar { transition: all 0.3s; }
+        .chart-container { min-height: 350px; }
+    </style>
+</head>
+<body class="text-slate-800">
+    <div id="app" class="flex h-screen overflow-hidden">
+        <!-- Sidebar -->
+        <aside class="w-64 bg-corporate-900 text-white flex flex-col shadow-xl z-10">
+            <div class="p-6 text-2xl font-bold border-b border-blue-800 flex items-center gap-2">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                HR Health
+            </div>
+            <nav class="flex-1 p-4 space-y-3 mt-4">
+                <button @click="currentTab = 'overview'" :class="{'bg-blue-800 font-semibold': currentTab === 'overview'}" class="w-full text-left p-3 rounded-lg hover:bg-blue-700 transition-colors">01. Overview</button>
+                <button @click="currentTab = 'workforce'" :class="{'bg-blue-800 font-semibold': currentTab === 'workforce'}" class="w-full text-left p-3 rounded-lg hover:bg-blue-700 transition-colors">02. Workforce</button>
+                <button @click="currentTab = 'retention'" :class="{'bg-blue-800 font-semibold': currentTab === 'retention'}" class="w-full text-left p-3 rounded-lg hover:bg-blue-700 transition-colors">03. Retention</button>
+                <button @click="currentTab = 'detail'" :class="{'bg-blue-800 font-semibold': currentTab === 'detail'}" class="w-full text-left p-3 rounded-lg hover:bg-blue-700 transition-colors">07. Data Detail</button>
+            </nav>
+            <div class="p-4 text-xs text-blue-300 border-t border-blue-800 text-center">
+                Interactive HR Analytics
+            </div>
+        </aside>
+        
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col h-screen overflow-y-auto bg-slate-50" id="main-content">
+            <!-- Header -->
+            <header class="bg-white px-8 py-5 shadow-sm flex justify-between items-center border-b border-gray-200">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-800">{{ tabTitle }}</h1>
+                    <p class="text-sm text-gray-500 mt-1">Phân tích sức khỏe nhân sự & ra quyết định</p>
+                </div>
+                <div class="flex space-x-3">
+                    <label class="bg-blue-50 text-blue-700 px-4 py-2 rounded-md cursor-pointer hover:bg-blue-100 border border-blue-200 transition-colors font-medium flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                        Tải Dataset
+                        <input type="file" class="hidden" @change="handleFileUpload" accept=".xlsx, .xls, .csv">
+                    </label>
+                    <button @click="exportPDF" class="bg-corporate-900 text-white px-4 py-2 rounded-md hover:bg-blue-800 transition-colors font-medium flex items-center gap-2 shadow-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+                        Xuất PDF
+                    </button>
+                </div>
+            </header>
+
+            <!-- Dashboard Content -->
+            <div class="p-8">
+                <div v-if="loading" class="text-center py-20">
+                    <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-corporate-900 mb-4"></div>
+                    <p class="text-gray-500 font-medium">Đang xử lý dữ liệu từ file...</p>
+                </div>
+                
+                <div v-else>
+                    <!-- KPI Row -->
+                    <div class="grid grid-cols-4 gap-6 mb-8">
+                        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+                            <div class="p-3 bg-blue-50 text-blue-600 rounded-lg"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg></div>
+                            <div>
+                                <div class="text-sm font-medium text-gray-500">Total Headcount</div>
+                                <div class="text-2xl font-bold text-gray-800">{{ kpi.headcount }}</div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+                            <div class="p-3 bg-green-50 text-green-600 rounded-lg"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg></div>
+                            <div>
+                                <div class="text-sm font-medium text-gray-500">New Hires</div>
+                                <div class="text-2xl font-bold text-gray-800">{{ kpi.newHires }}</div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+                            <div class="p-3 bg-red-50 text-red-600 rounded-lg"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6"></path></svg></div>
+                            <div>
+                                <div class="text-sm font-medium text-gray-500">Leavers</div>
+                                <div class="text-2xl font-bold text-gray-800">{{ kpi.leavers }}</div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+                            <div class="p-3 bg-yellow-50 text-yellow-600 rounded-lg"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6"></path></svg></div>
+                            <div>
+                                <div class="text-sm font-medium text-gray-500">Turnover Rate</div>
+                                <div class="text-2xl font-bold text-gray-800">{{ kpi.turnoverRate }}%</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Charts Area - Overview -->
+                    <div v-show="currentTab === 'overview'" class="grid grid-cols-2 gap-6">
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                            <h3 class="font-bold text-gray-800 mb-2">Workforce by Department</h3>
+                            <p class="text-xs text-gray-500 mb-4">Phân bổ nhân sự theo từng phòng ban hiện tại</p>
+                            <div id="chart-dept" class="chart-container"></div>
+                        </div>
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                            <h3 class="font-bold text-gray-800 mb-2">Status Distribution</h3>
+                            <p class="text-xs text-gray-500 mb-4">Tỷ lệ nhân sự Đang làm việc vs Đã nghỉ</p>
+                            <div id="chart-status" class="chart-container"></div>
+                        </div>
+                    </div>
+
+                    <!-- Placeholder for other tabs -->
+                    <div v-show="currentTab === 'workforce' || currentTab === 'retention'" class="bg-white p-12 rounded-xl shadow-sm border border-gray-100 text-center">
+                        <svg class="w-16 h-16 text-blue-200 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"></path></svg>
+                        <h3 class="text-lg font-medium text-gray-800 mb-2">Đang xây dựng</h3>
+                        <p class="text-gray-500">Các biểu đồ chi tiết cho tab này sẽ được tự động vẽ dựa trên file Excel tải lên.</p>
+                    </div>
+
+                    <!-- Data Table (Detail Tab) -->
+                    <div v-show="currentTab === 'detail'" class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <div class="flex justify-between items-end mb-4">
+                            <div>
+                                <h3 class="font-bold text-gray-800">Raw Data View</h3>
+                                <p class="text-xs text-gray-500">Chi tiết nhân sự (Hiển thị 100 dòng đầu)</p>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto rounded-lg border border-gray-200">
+                            <table class="min-w-full text-sm">
+                                <thead class="bg-gray-50 text-gray-600 font-medium border-b border-gray-200">
+                                    <tr>
+                                        <th class="p-4 text-left">Mã NV</th>
+                                        <th class="p-4 text-left">Họ & Tên</th>
+                                        <th class="p-4 text-left">Phòng ban</th>
+                                        <th class="p-4 text-left">Cấp bậc</th>
+                                        <th class="p-4 text-left">Trạng thái</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="row in displayData.slice(0, 100)" class="border-b border-gray-100 hover:bg-slate-50 transition-colors">
+                                        <td class="p-4 font-medium text-gray-700">{{ row.EmployeeID || row['Mã NV'] || '-' }}</td>
+                                        <td class="p-4">{{ row.FullName || row['Họ Tên'] || 'Unknown' }}</td>
+                                        <td class="p-4">{{ row.DepartmentName || row['Phòng Ban'] || '-' }}</td>
+                                        <td class="p-4">{{ row.JobLevel || row['Cấp Bậc'] || '-' }}</td>
+                                        <td class="p-4">
+                                            <span :class="getStatusColor(row.Status || row['Trạng Thái'])" class="px-2 py-1 rounded-full text-xs font-medium bg-opacity-10">
+                                                {{ row.Status || row['Trạng Thái'] || '-' }}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Toast Notification -->
+        <div v-if="toast" class="fixed bottom-6 right-6 bg-green-600 text-white px-6 py-3 rounded-lg shadow-xl transition-opacity flex items-center gap-3 z-50">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+            <span class="font-medium">{{ toastMessage }}</span>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    currentTab: 'overview',
+                    dataset: [],
+                    loading: false,
+                    toast: false,
+                    toastMessage: '',
+                    chartDept: null,
+                    chartStatus: null
+                }
+            },
+            computed: {
+                tabTitle() {
+                    const titles = { 
+                        overview: 'HR Health Overview', 
+                        workforce: 'Workforce & Movement', 
+                        retention: 'Retention & Attrition', 
+                        detail: 'Employee Detail' 
+                    };
+                    return titles[this.currentTab];
+                },
+                displayData() {
+                    return this.dataset;
+                },
+                kpi() {
+                    if (!this.dataset || this.dataset.length === 0) return { headcount: 0, newHires: 0, leavers: 0, turnoverRate: 0 };
+                    
+                    const total = this.dataset.length;
+                    let active = 0, leavers = 0, newHires = 0;
+                    
+                    this.dataset.forEach(d => {
+                        const status = (d.Status || d['Trạng Thái'] || '').toString().toLowerCase();
+                        if (status.includes('active') || status.includes('đang làm')) active++;
+                        else if (status.includes('term') || status.includes('resign') || status.includes('nghỉ')) leavers++;
+                        
+                        // Giả lập New Hire nếu Tenure < 6 tháng hoặc status là New Hire
+                        if (status.includes('new') || (d.TenureMonths && d.TenureMonths < 6)) newHires++;
+                    });
+                    
+                    const avgHeadcount = (total + active) / 2 || total; // simplified
+                    const turnover = avgHeadcount > 0 ? ((leavers / avgHeadcount) * 100).toFixed(1) : 0;
+                    
+                    return { headcount: active, newHires, leavers, turnoverRate: turnover };
+                }
+            },
+            methods: {
+                getStatusColor(status) {
+                    const s = (status || '').toLowerCase();
+                    if (s.includes('active') || s.includes('làm')) return 'text-green-700 bg-green-100';
+                    if (s.includes('term') || s.includes('resign') || s.includes('nghỉ')) return 'text-red-700 bg-red-100';
+                    return 'text-gray-700 bg-gray-100';
+                },
+                showToast(msg) {
+                    this.toastMessage = msg;
+                    this.toast = true;
+                    setTimeout(() => { this.toast = false; }, 3000);
+                },
+                handleFileUpload(event) {
+                    const file = event.target.files[0];
+                    if (!file) return;
+                    
+                    this.loading = true;
+                    const reader = new FileReader();
+                    
+                    reader.onload = (e) => {
+                        try {
+                            const data = new Uint8Array(e.target.result);
+                            const workbook = XLSX.read(data, {type: 'array'});
+                            const firstSheet = workbook.SheetNames[0];
+                            const jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet]);
+                            
+                            this.dataset = jsonData;
+                            this.loading = false;
+                            this.showToast('Đã cập nhật Dataset mới thành công!');
+                            
+                            // Delay xíu để Vue render HTML xong rồi mới vẽ Chart
+                            setTimeout(() => { 
+                                if(this.currentTab === 'overview') this.renderCharts(); 
+                            }, 300);
+                        } catch (error) {
+                            this.loading = false;
+                            alert("Có lỗi khi đọc file. Vui lòng đảm bảo đây là file Excel hợp lệ.");
+                        }
+                    };
+                    reader.readAsArrayBuffer(file);
+                },
+                exportPDF() {
+                    const element = document.getElementById('main-content');
+                    const opt = {
+                        margin: [0.5, 0.5, 0.5, 0.5],
+                        filename: `HR_Dashboard_${this.currentTab}.pdf`,
+                        image: { type: 'jpeg', quality: 0.98 },
+                        html2canvas: { scale: 2, useCORS: true },
+                        jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
+                    };
+                    html2pdf().set(opt).from(element).save();
+                },
+                renderCharts() {
+                    if (!this.dataset || this.dataset.length === 0) return;
+                    
+                    const deptCounts = {};
+                    const statusCounts = { 'Active': 0, 'Leavers': 0 };
+                    
+                    this.dataset.forEach(row => {
+                        const dept = row.DepartmentName || row['Phòng Ban'] || 'Unknown';
+                        deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+                        
+                        const status = (row.Status || row['Trạng Thái'] || '').toString().toLowerCase();
+                        if (status.includes('active') || status.includes('làm')) statusCounts['Active']++;
+                        else statusCounts['Leavers']++;
+                    });
+
+                    // Cấu hình Chart Phòng Ban
+                    const deptOptions = {
+                        series: [{ name: 'Headcount', data: Object.values(deptCounts) }],
+                        chart: { type: 'bar', height: 350, toolbar: { show: false }, fontFamily: 'inherit' },
+                        plotOptions: { 
+                            bar: { 
+                                horizontal: true, 
+                                borderRadius: 4,
+                                dataLabels: { position: 'top' }
+                            } 
+                        },
+                        dataLabels: { 
+                            enabled: true, 
+                            offsetX: 20,
+                            style: { fontSize: '12px', colors: ['#304758'] }
+                        },
+                        xaxis: { categories: Object.keys(deptCounts) },
+                        colors: ['#1e3a8a'],
+                        tooltip: { theme: 'light' }
+                    };
+
+                    if (this.chartDept) this.chartDept.destroy();
+                    this.chartDept = new ApexCharts(document.querySelector("#chart-dept"), deptOptions);
+                    this.chartDept.render();
+                    
+                    // Cấu hình Chart Status
+                    const statusOptions = {
+                        series: Object.values(statusCounts),
+                        chart: { type: 'donut', height: 350, fontFamily: 'inherit' },
+                        labels: ['Active / Đang làm', 'Leavers / Đã nghỉ'],
+                        colors: ['#22c55e', '#ef4444'],
+                        plotOptions: {
+                            pie: { donut: { size: '65%', labels: { show: true, name: { show: true }, value: { show: true } } } }
+                        },
+                        legend: { position: 'bottom' },
+                        tooltip: { theme: 'light' }
+                    };
+                    
+                    if (this.chartStatus) this.chartStatus.destroy();
+                    this.chartStatus = new ApexCharts(document.querySelector("#chart-status"), statusOptions);
+                    this.chartStatus.render();
+                },
+                generateMockData() {
+                    const depts = ['Engineering', 'Product', 'Sales', 'HR', 'Marketing', 'Finance'];
+                    const statuses = ['Active', 'Active', 'Active', 'Active', 'Terminated', 'Resigned'];
+                    for(let i=1; i<=150; i++) {
+                        this.dataset.push({
+                            EmployeeID: 'ITR' + String(i).padStart(3, '0'),
+                            FullName: 'ITR-er ' + i,
+                            DepartmentName: depts[Math.floor(Math.random() * depts.length)],
+                            JobLevel: 'Level ' + (Math.floor(Math.random() * 5) + 1),
+                            Status: statuses[Math.floor(Math.random() * statuses.length)],
+                            TenureMonths: Math.floor(Math.random() * 48)
+                        });
+                    }
+                    setTimeout(() => { this.renderCharts(); }, 100);
+                }
+            },
+            watch: {
+                currentTab(newVal) {
+                    if(newVal === 'overview') {
+                        setTimeout(() => { this.renderCharts(); }, 100);
+                    }
+                }
+            },
+            mounted() {
+                this.generateMockData(); // Tạo data mẫu lúc mới vào để Dashboard không bị trống
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
